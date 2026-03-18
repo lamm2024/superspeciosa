@@ -1,59 +1,192 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Super Speciosa Technical Assessment
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+This repository contains the technical assessment of Luis Alejandro Madrigal Mendoza
 
-## About Laravel
+Scenario
+Super Organics is building a B2B lead CRM for wholesale partners.
+A basic system was started but it does not scale well and has bugs.
+Your task is to:
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+1. Identify problems
+2. Improve the architecture
+3. Implement one key feature
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+---
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Part 1 — Debug & Review
 
-## Learning Laravel
+Below is a simplified controller currently used in production.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+```php
+class LeadController extends Controller
+{
+   public function index()
+   {
+       $leads = DB::table('leads')->get();
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+       foreach ($leads as $lead) {
+           $lead->user = DB::table('users')
+               ->where('id', $lead->assigned_user_id)
+               ->first();
+       }
 
-## Laravel Sponsors
+       return response()->json($leads);
+   }
+}
+```
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+Questions
+Answer the following:
 
-### Premium Partners
+1. What performance problem exists in this code?
+   The performance of the query decreases as the size of the results increases because within each iteration of the foreach loop it queries the users table again to assign it to $lead.
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+2. How would you fix it in Laravel?
+   It could be done in two ways: the first is through Eloquent by defining the HasOne relationship in the Lead and the BelongsTo relationship in the User; the second way, which could also work, is by querying the leads table directly and joining to users using DB::table join and select.
 
-## Contributing
+3. If the table grows to 1M leads, what database changes would you consider?
+   Define the correct indexes and only the necessary ones, and perform proper normalization of the tables involved, maybe use chunking.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+---
 
-## Code of Conduct
+## Part 2 — Data Modeling (15 minutes)
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+We want to add a feature:
+Sales reps should be able to add notes to a lead.
+Example:
+Lead: Green Earth Market
 
-## Security Vulnerabilities
+Notes:
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+- Called buyer, interested in organic line
+- Wants wholesale pricing sheet
+  Task
+  Design the database schema for this feature.
+  Provide:
+  Table structure, Indexes, Laravel migration
 
-## License
+Example format:  
+lead_notes
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+---
+
+id  
+lead_id  
+user_id  
+note  
+created_at
+
+Table structure
+Field | Type | Description
+
+id | BIGINT UNSIGNED (PK, AUTO_INCREMENT) | Unique identifier for the note  
+lead_id | BIGINT UNSIGNED (FK) | Reference to the associated lead  
+user_id | BIGINT UNSIGNED (FK) | Reference to the user (sales rep) who created the note  
+note | TEXT | Content of the note  
+created_at | TIMESTAMP | Timestamp when the note was created  
+updated_at | TIMESTAMP | Timestamp when the note was last updated
+
+Indexes
+Id: primary key  
+lead_id: foreign key of leads table  
+user_id: foreign key of users table
+
+Laravel migration
+
+```php
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('lead_notes', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('lead_id')->constrained('leads')->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->text('note');
+            $table->timestamps();
+
+            $table->index('lead_id');
+            $table->index('user_id');
+            $table->index(['lead_id', 'created_at', 'id'], 'idx_lead_notes_lead_created_id');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('lead_notes');
+    }
+};
+```
+
+Also answer:  
+How would you query the latest note for each lead efficiently?  
+In the Lead model, I would implement the following method
+
+```php
+public function latestNote()
+{
+return $this->hasOne(LeadNote::class)->latestOfMany();
+}
+```
+
+and call it like this
+
+```php
+$latest= $lead->latestNote;
+```
+
+---
+
+## Part 3 — Feature Implementation
+
+Spin up a laravel application for this and include it in your submission.
+Implement an API endpoint:
+POST /api/leads/{lead}/notes
+Example request:
+{
+"note": "Buyer wants to review wholesale pricing."
+}  
+Requirements:  
+● Save the note  
+● Associate with logged-in user  
+● Return the created note
+
+Expected pieces:  
+● Model  
+● Migration  
+● Controller method  
+● Validation
+
+You do not need to build authentication.
+Assume Auth::user() exists.
+
+My reasoning for Feature Implementation
+
+1. I decided to implement it using SQLite as the database.
+2. I created the project.
+3. The users model and table were created automatically.
+4. I created the model and migration for Lead.
+5. I created the model and migration for LeadNote.
+6. I ran the migrations.
+7. I created the controller.
+8. I added the route to routes/api.php.
+9. I configured app/bootstrap/app.php to recognize the API routes.
+10. I created and ran seeders for one user and one lead.
+11. I ran tests from Postman and corrected some details until it worked.
+12. I created my public repository on GitHub.
+13. I uploaded the project.
+
+---
+
+## Part 4 — Engineering Thinking
+
+Answer briefly:
+If this CRM grows to 50 sales reps and 500k leads, what would you improve next?  
+I believe that with that volume of representatives and leads, the first priority is ensuring a stable infrastructure with the capacity to support growth.
+Daily backups are also essential.
+Next, I would optimize the most frequently used queries to guarantee the highest possible performance by reviewing the relationships between tables, primary and foreign keys to prevent lag or application crashes.
+
+With a volume of 10,000 leads per sales representative, some kind of dashboard would be needed to give the user an overview of the status of their leads, including any delays and conversion statistics.
+
+Where could AI automation help this CRM?  
+An AI automation for the CRM could be implemented to help categorize and segment the lead as soon as it arrives in the CRM. By doing this, it could suggest the best way to approach this lead according to the conversion history of leads in the same segment. This includes generating finely personalized texts, proposals, and quotes that wouldn't take much time to create and would free up time for the salesperson to dedicate more time to leads that have advanced in the sales process and require personalized attention.
